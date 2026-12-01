@@ -99,16 +99,21 @@
     <!-- LLM Settings Tab -->
     @if($activeTab === 'llm')
         <flux:card>
-            <form wire:submit.prevent="save" class="space-y-6">
+            <form wire:submit.prevent="saveLlmSettings" class="space-y-6">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <!-- LLM Provider -->
                     <flux:field>
                         <flux:label>LLM Provider</flux:label>
                         <flux:select wire:model.live="settings.llm_provider">
                             @foreach($llmProviders as $provider)
-                                <flux:select.option value="{{ $provider->value }}">{{ ucfirst($provider->value) }}</flux:select.option>
+                                @if(in_array($provider, $unavailableLlmProviders, true))
+                                    <flux:select.option value="{{ $provider->value }}" disabled>{{ ucfirst($provider->value) }} (coming soon)</flux:select.option>
+                                @else
+                                    <flux:select.option value="{{ $provider->value }}">{{ ucfirst($provider->value) }}</flux:select.option>
+                                @endif
                             @endforeach
                         </flux:select>
+                        <flux:description>Only OpenAI is available for now. Anthropic support is coming soon.</flux:description>
                         <flux:error name="settings.llm_provider" />
                     </flux:field>
 
@@ -150,29 +155,57 @@
                     <div class="space-y-4">
                         <flux:field>
                             <flux:label>Vector Store</flux:label>
-                            <flux:select wire:model.live="settings.vector_store" :disabled="isset($project->settings->vector_store)">
+                            <flux:select wire:model.live="settings.vector_store" :disabled="$isVectorStoreLocked">
                                 @foreach($vectorStores as $store)
-                                    <flux:select.option value="{{ $store->value }}">{{ ucfirst($store->value) }}</flux:select.option>
+                                    @if(! $isVectorStoreLocked && in_array($store, $unavailableVectorStores, true))
+                                        <flux:select.option value="{{ $store->value }}" disabled>{{ ucfirst($store->value) }} (not available yet)</flux:select.option>
+                                    @else
+                                        <flux:select.option value="{{ $store->value }}">{{ ucfirst($store->value) }}</flux:select.option>
+                                    @endif
                                 @endforeach
                             </flux:select>
-                            @if(isset($project->settings->vector_store))
-                                <flux:description variant="warning" class="flex items-center gap-2 mt-2">
-                                    <flux:icon icon="exclamation-triangle" variant="mini" />
-                                    Vector store cannot be changed once configured.
+                            @if($isVectorStoreLocked)
+                                <flux:description class="flex items-center gap-2 mt-2 text-amber-600 dark:text-amber-400">
+                                    <flux:icon icon="lock-closed" variant="mini" />
+                                    The vector store is locked. Changing it would make all existing embeddings unreachable.
                                 </flux:description>
                             @else
-                                <flux:description>Choose where to store your document embeddings. <strong>Note: This cannot be changed later.</strong></flux:description>
+                                <flux:description>Choose where to store your document embeddings. <strong>This cannot be changed after you save.</strong></flux:description>
                             @endif
                             <flux:error name="settings.vector_store" />
                         </flux:field>
 
                         @if($settings['vector_store'] === 'custom')
                             <flux:field>
-                                <flux:label>Custom Vector Store Name</flux:label>
-                                <flux:input wire:model="settings.vector_store_custom_name" placeholder="e.g. pinecone, weaviate" :disabled="isset($project->settings->vector_store)" />
+                                <flux:label>Custom Vector Store Driver</flux:label>
+                                <flux:input wire:model="settings.vector_store_custom_name" placeholder="e.g. pinecone or App\Services\PineconeStore" :disabled="$isVectorStoreLocked" />
                                 <flux:description>Enter the name of your custom vector store driver.</flux:description>
                                 <flux:error name="settings.vector_store_custom_name" />
                             </flux:field>
+
+                            @unless($isVectorStoreLocked)
+                                <flux:callout icon="information-circle" variant="secondary">
+                                    <flux:callout.heading>You can enter either of these:</flux:callout.heading>
+                                    <flux:callout.text>
+                                        <ol class="list-decimal ps-5 space-y-2 mt-1">
+                                            <li>
+                                                <strong>A driver name</strong>, such as <code class="font-mono text-xs">pinecone</code>. Register it first with
+                                                <code class="font-mono text-xs">VectorStoreManager::extend('pinecone', ...)</code> in your service provider's
+                                                <code class="font-mono text-xs">boot()</code> method.
+                                            </li>
+                                            <li>
+                                                <strong>A full class path</strong>, such as <code class="font-mono text-xs">App\Services\PineconeStore</code>.
+                                                The class must implement <code class="font-mono text-xs">Sanjay\Ragbot\Contracts\Services\VectorStoreInterface</code>.
+                                            </li>
+                                        </ol>
+                                        <p class="mt-3">
+                                            See the
+                                            <a href="{{ route('ragbot.integration-guide', ['project_slug' => $project->slug, 'tab' => 'developer']) }}" target="_blank" class="font-medium text-indigo-600 dark:text-indigo-400 underline">Developer Extension Guide</a>
+                                            for a full example.
+                                        </p>
+                                    </flux:callout.text>
+                                </flux:callout>
+                            @endunless
                         @endif
                     </div>
                 </div>
@@ -185,6 +218,37 @@
                 </div>
             </form>
         </flux:card>
+
+        <!-- Vector Store Confirmation Modal -->
+        <flux:modal wire:model="showVectorStoreConfirmation" class="max-w-lg">
+            <div class="space-y-6">
+                <div class="flex items-center gap-4 text-amber-600 dark:text-amber-400">
+                    <div class="p-2 bg-amber-100 dark:bg-amber-900/30 rounded-lg">
+                        <flux:icon icon="exclamation-triangle" variant="mini" />
+                    </div>
+                    <flux:heading size="lg">Vector store can't be changed later</flux:heading>
+                </div>
+
+                <div class="space-y-3">
+                    <flux:text class="text-zinc-700 dark:text-zinc-300">
+                        You're about to lock in
+                        <strong>{{ $settings['vector_store'] === 'custom' ? 'Custom ('.($settings['vector_store_custom_name'] ?: 'no driver name').')' : ucfirst($settings['vector_store']) }}</strong>
+                        as this project's vector store.
+                    </flux:text>
+                    <flux:text class="text-zinc-700 dark:text-zinc-300">Once saved, it can't be changed, because:</flux:text>
+                    <ul class="list-disc ps-5 space-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+                        <li>Every document's embeddings are stored in this vector store.</li>
+                        <li>Switching stores would leave existing embeddings behind, so search and chat would stop finding your documents.</li>
+                        <li>Moving to another store means re-processing and re-embedding every document, which takes time and costs API usage.</li>
+                    </ul>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <flux:button variant="ghost" x-on:click="$wire.showVectorStoreConfirmation = false">Cancel</flux:button>
+                    <flux:button variant="primary" wire:click="save" wire:loading.attr="disabled" wire:target="save">I understand, save</flux:button>
+                </div>
+            </div>
+        </flux:modal>
     @endif
 
     <!-- Chatbot Settings Tab -->
@@ -296,7 +360,7 @@
     <!-- Widget Settings Tab -->
     @if($activeTab === 'widget')
         <flux:card>
-            <form wire:submit.prevent="save" class="space-y-6">
+            <form wire:submit.prevent="saveWidgetSettings" class="space-y-6">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                     <div class="space-y-6">
                         <!-- Widget Enabled -->

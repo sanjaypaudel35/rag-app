@@ -75,6 +75,40 @@ class SettingsAndApiKeyTest extends TestCase
         $this->assertEquals(VectorStore::MySql, $settings->vector_store);
     }
 
+    public function test_default_settings_leave_the_vector_store_unlocked_until_it_is_saved(): void
+    {
+        $project = Project::factory()->create();
+        $service = app(ProjectSettingsService::class);
+        $service->getForProject($project);
+
+        $this->assertFalse($service->getForProject($project)->isVectorStoreLocked());
+
+        $service->update($project, ['widget_title' => 'Help']);
+        $this->assertFalse($service->getForProject($project)->isVectorStoreLocked());
+
+        $service->update($project, [
+            'vector_store' => VectorStore::Custom->value,
+            'vector_store_custom_name' => 'pinecone',
+        ]);
+
+        $settings = $service->getForProject($project);
+        $this->assertTrue($settings->isVectorStoreLocked());
+        $this->assertEquals(VectorStore::Custom, $settings->vector_store);
+        $this->assertSame('pinecone', $settings->vector_store_custom_name);
+    }
+
+    public function test_vector_store_lock_cannot_be_cleared_through_update(): void
+    {
+        $project = Project::factory()->create();
+        $service = app(ProjectSettingsService::class);
+        $service->getForProject($project);
+
+        $service->update($project, ['vector_store' => VectorStore::PgVector->value]);
+        $service->update($project, ['vector_store_locked_at' => null]);
+
+        $this->assertTrue($service->getForProject($project)->isVectorStoreLocked());
+    }
+
     /** @test */
     public function test_api_key_service_regenerates_the_key()
     {

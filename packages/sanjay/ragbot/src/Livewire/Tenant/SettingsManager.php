@@ -15,6 +15,7 @@ use Sanjay\Ragbot\Enums\LlmProvider;
 use Sanjay\Ragbot\Enums\VectorStore;
 use Sanjay\Ragbot\Models\Chatbot;
 use Sanjay\Ragbot\Models\Project;
+use Sanjay\Ragbot\Models\ProjectSetting;
 use Sanjay\Ragbot\Rules\ValidLlmModel;
 use Sanjay\Ragbot\Services\Tenant\ProjectSettingsService;
 
@@ -38,8 +39,24 @@ class SettingsManager extends Component
     // Properties for inline chatbot settings
     public array $chatbotSettings = [];
 
+    /**
+     * Whether the vector store has been confirmed and can no longer be changed.
+     */
+    public bool $isVectorStoreLocked = false;
+
+    /**
+     * Whether the vector store confirmation modal is open.
+     */
+    public bool $showVectorStoreConfirmation = false;
+
     protected function rules(): array
     {
+        $vectorStoreRule = Rule::enum(VectorStore::class);
+
+        if (! $this->isVectorStoreLocked) {
+            $vectorStoreRule->except(self::unavailableVectorStores());
+        }
+
         return [
             'projectName' => ['required', 'string', 'max:255'],
             'projectLogo' => ['nullable', 'image', 'max:1024'], // 1MB Max
@@ -56,7 +73,7 @@ class SettingsManager extends Component
                 'string',
                 new ValidLlmModel($this->settings['llm_provider'] ?? null, true),
             ],
-            'settings.vector_store' => ['required', Rule::enum(VectorStore::class)],
+            'settings.vector_store' => ['required', $vectorStoreRule],
             'settings.vector_store_custom_name' => ['nullable', 'string', 'required_if:settings.vector_store,custom'],
             'settings.widget_enabled' => ['required', 'boolean'],
             'settings.widget_color' => ['required', 'string', 'regex:/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/'],
@@ -74,7 +91,9 @@ class SettingsManager extends Component
     public function mount(ProjectSettingsService $service): void
     {
         $this->project = app('ragbot.project');
-        $this->settings = $service->getForProject($this->project)->toArray();
+        $projectSettings = $service->getForProject($this->project);
+        $this->settings = $projectSettings->toArray();
+        $this->isVectorStoreLocked = $projectSettings->isVectorStoreLocked();
 
         $this->projectName = $this->project->name;
         $this->currentLogo = $this->project->logo;
@@ -143,31 +162,115 @@ class SettingsManager extends Component
         session()->flash('success', "Settings for {$chatbot->name} updated successfully.");
     }
 
+    /**
+     * Validate the LLM settings and ask for confirmation while the vector store is still unlocked.
+     */
+    public function saveLlmSettings(ProjectSettingsService $service): void
+    {
+        $this->validate();
+
+        if ($this->isVectorStoreLocked) {
+            $this->save($service);
+
+            return;
+        }
+
+        $this->showVectorStoreConfirmation = true;
+    }
+
+    /**
+     * Save the LLM settings. The first save also locks the chosen vector store.
+     */
     public function save(ProjectSettingsService $service): void
     {
         $this->validate();
 
+        $this->showVectorStoreConfirmation = false;
+
+        $projectSettings = $this->persistSettings($service, $this->settings);
+
+        if ($projectSettings) {
+            $this->isVectorStoreLocked = $projectSettings->isVectorStoreLocked();
+        }
+    }
+
+    /**
+     * Save the widget settings without touching the vector store, so it stays unlocked.
+     */
+    public function saveWidgetSettings(ProjectSettingsService $service): void
+    {
+        $this->validate();
+
+        $data = $this->settings;
+        unset($data['vector_store'], $data['vector_store_custom_name']);
+
+        $this->persistSettings($service, $data);
+    }
+
+    /**
+     * Persist the given settings inside a transaction and flash the result.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function persistSettings(ProjectSettingsService $service, array $data): ?ProjectSetting
+    {
         DB::beginTransaction();
 
         try {
-            $service->update($this->project, $this->settings);
+            $projectSettings = $service->update($this->project, $data);
 
             DB::commit();
             session()->flash('success', 'Settings updated successfully.');
+
+            return $projectSettings;
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Failed to update settings: '.$e->getMessage());
             session()->flash('error', 'Failed to update settings.');
+
+            return null;
         }
+    }
+
+    /**
+     * LLM providers that are shown but cannot be selected yet.
+     *
+     * Anthropic is disabled because there is no Anthropic embedding driver, and embeddings
+     * would need a separate OpenAI key. See docs/project-catch.md.
+     *
+     * @return array<int, LlmProvider>
+     */
+    public static function unavailableLlmProviders(): array
+    {
+        return [LlmProvider::Anthropic];
+    }
+
+    /**
+     * Vector stores that are shown but cannot be selected yet.
+     *
+     * MySQL is disabled because it scores every embedding in PHP with no index, which does not scale.
+     *
+     * @return array<int, VectorStore>
+     */
+    public static function unavailableVectorStores(): array
+    {
+        return [VectorStore::MySql];
     }
 
     public function render(): View
     {
         $provider = LlmProvider::tryFrom($this->settings['llm_provider']) ?? LlmProvider::OpenAI;
 
+        $llmProviders = array_filter(
+            LlmProvider::cases(),
+            fn (LlmProvider $llmProvider): bool => $llmProvider !== LlmProvider::Stub || app()->environment('local', 'testing')
+        );
+
         return view('ragbot::livewire.tenant.settings-manager', [
-            'llmProviders' => LlmProvider::cases(),
+            'llmProviders' => $llmProviders,
+            'unavailableLlmProviders' => self::unavailableLlmProviders(),
             'vectorStores' => VectorStore::cases(),
+            'unavailableVectorStores' => self::unavailableVectorStores(),
             'availableModels' => $provider->models(),
             'availableEmbeddingModels' => $provider->embeddingModels(),
         ])->layout('ragbot::layouts.dashboard');

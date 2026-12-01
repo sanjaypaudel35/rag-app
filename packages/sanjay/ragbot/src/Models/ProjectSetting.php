@@ -5,6 +5,7 @@ namespace Sanjay\Ragbot\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Sanjay\Ragbot\Database\Factories\ProjectSettingFactory;
 use Sanjay\Ragbot\Enums\LlmProvider;
 use Sanjay\Ragbot\Enums\VectorStore;
@@ -22,6 +23,8 @@ use Sanjay\Ragbot\Models\Traits\BelongsToProject;
  * @property string|null $llm_api_endpoint
  * @property string|null $embedding_api_endpoint
  * @property VectorStore $vector_store
+ * @property string|null $vector_store_custom_name
+ * @property Carbon|null $vector_store_locked_at
  * @property bool $widget_enabled
  * @property int $total_tokens_used
  */
@@ -53,6 +56,7 @@ class ProjectSetting extends Model
         'embedding_api_endpoint',
         'vector_store',
         'vector_store_custom_name',
+        'vector_store_locked_at',
         'widget_enabled',
         'widget_color',
         'widget_title',
@@ -74,6 +78,7 @@ class ProjectSetting extends Model
     protected $casts = [
         'llm_provider' => LlmProvider::class,
         'vector_store' => VectorStore::class,
+        'vector_store_locked_at' => 'datetime',
         'widget_enabled' => 'boolean',
         'widget_full_page' => 'boolean',
         'total_tokens_used' => 'integer',
@@ -82,6 +87,14 @@ class ProjectSetting extends Model
         'total_cost' => 'decimal:6',
         'total_conversations' => 'integer',
     ];
+
+    /**
+     * Determine if the vector store has been confirmed and can no longer be changed.
+     */
+    public function isVectorStoreLocked(): bool
+    {
+        return $this->vector_store_locked_at !== null;
+    }
 
     /**
      * Create a new factory instance for the model.

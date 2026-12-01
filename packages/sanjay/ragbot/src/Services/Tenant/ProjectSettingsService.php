@@ -20,16 +20,21 @@ class ProjectSettingsService
 
     /**
      * Updates project settings.
+     *
+     * The vector store can be chosen once. The first update that includes `vector_store`
+     * saves it and locks it, and later updates ignore any vector store change.
      */
     public function update(Project $project, array $data): ProjectSetting
     {
         /** @var ProjectSetting|null $existing */
         $existing = $this->repository->findOneBy(['project_id' => $project->id]);
 
-        // If vector_store is already set, don't allow it to be changed.
-        if ($existing && $existing->vector_store) {
-            unset($data['vector_store']);
-            unset($data['vector_store_custom_name']);
+        unset($data['vector_store_locked_at']);
+
+        if ($existing?->isVectorStoreLocked()) {
+            unset($data['vector_store'], $data['vector_store_custom_name']);
+        } elseif (array_key_exists('vector_store', $data)) {
+            $data['vector_store_locked_at'] = now();
         }
 
         /** @var ProjectSetting $settings */

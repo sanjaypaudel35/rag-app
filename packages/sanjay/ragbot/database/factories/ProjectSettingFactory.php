@@ -57,4 +57,14 @@ class ProjectSettingFactory extends Factory
             'total_conversations' => 0,
         ];
     }
+
+    /**
+     * Indicate that the vector store has been confirmed and locked.
+     */
+    public function vectorStoreLocked(): static
+    {
+        return $this->state(fn (array $attributes): array => [
+            'vector_store_locked_at' => now(),
+        ]);
+    }
 }
