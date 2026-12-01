@@ -104,7 +104,7 @@ rag_projects ─┬─ rag_project_settings (1:1)
 - `GET /widget.js?api_key=` serves an embeddable vanilla-JS chat widget. It returns empty JS when the widget is disabled or the key is invalid.
 
 **RAG engine**
-- **Document pipeline:** `ProcessDocumentJob` → `ChunkDocumentJob` (500-token chunks with 50 overlap) → `EmbedChunksJob` (a `Bus::batch` of `EmbedChunkJob`s) → `MarkDocumentAsCompletedJob`. If any chunk fails, the document is marked `failed` with an error message.
+- **Document pipeline:** `ProcessDocumentJob` → `ChunkDocumentJob` (500-character chunks with 50 characters of overlap) → `EmbedChunksJob` (a `Bus::batch` of `EmbedChunkJob`s) → `MarkDocumentAsCompletedJob`. If any chunk fails, the document is marked `failed` with an error message.
 - **Hybrid retrieval:** vector search (top 20) plus keyword/BM25 search (top 20), merged with Reciprocal Rank Fusion (k = 60) down to the top 5. When a chatbot key is used, the search is limited to that bot's documents.
 - **Swappable drivers.** Each of these uses a Manager with `extend()`, so you can plug in your own driver:
   - LLM: OpenAI, Anthropic, Stub
