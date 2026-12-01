@@ -200,7 +200,7 @@
                                         </ol>
                                         <p class="mt-3">
                                             See the
-                                            <a href="{{ route('ragbot.integration-guide', ['project_slug' => $project->slug, 'tab' => 'developer']) }}" target="_blank" class="font-medium text-indigo-600 dark:text-indigo-400 underline">Developer Extension Guide</a>
+                                            <a href="{{ route('ragbot.developer-extension', ['project_slug' => $project->slug]) }}" target="_blank" class="font-medium text-indigo-600 dark:text-indigo-400 underline">Developer Extension Guide</a>
                                             for a full example.
                                         </p>
                                     </flux:callout.text>

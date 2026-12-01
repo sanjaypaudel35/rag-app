@@ -181,7 +181,7 @@ When **Custom** is chosen, the tenant enters one of these:
 1. **A driver name** registered with `VectorStoreManager::extend('pinecone', fn () => new PineconeStore)` in a service provider's `boot()` method, or
 2. **A full class path** such as `App\Services\PineconeStore`, which must implement `Sanjay\Ragbot\Contracts\Services\VectorStoreInterface`.
 
-The settings page links to the Developer Extension Guide (`/tenant/{slug}/integration-guide?tab=developer`).
+The settings page links to the Developer Extension Guide (`/tenant/{slug}/developer-extension`, route `ragbot.developer-extension`).
 
 ### The vector store is locked after the first save
 
